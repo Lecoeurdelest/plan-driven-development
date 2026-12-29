@@ -3,12 +3,15 @@
   "task_id": "T-001",
   "spec_hash": null,
   "source_hash": null,
-  "calibration": {
-    "status": "unavailable",
-    "id": null,
-    "artifact": null,
-    "evaluator_version": null,
-    "applicable": false
+  "build": {
+    "status": "not_run",
+    "artifacts": []
+  },
+  "review": {
+    "status": "not_run",
+    "reviewer": null,
+    "author": null,
+    "artifacts": []
   },
   "criteria": [
     {

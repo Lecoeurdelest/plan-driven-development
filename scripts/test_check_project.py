@@ -10,7 +10,7 @@ import tempfile
 import unittest
 
 from check_project import (audit_agent_contract, audit_preservation, audit_task_status_index,
-                           evaluate_gate, validate_model)
+                           evaluate_gate, render_adapter_region, sync_agent_contract, validate_model)
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -21,6 +21,9 @@ class ProjectChecks(unittest.TestCase):
         self.model = json.loads((ROOT / "assets/project.example.json").read_text())
         self.report = json.loads((ROOT / "assets/evidence.example.json").read_text())
         self.report.update(spec_hash="a" * 64, source_hash="b" * 64)
+        self.model["verification"].update(
+            completion_policy={"standard": "calibrated", "critical": "calibrated"},
+            thresholds={"standard": 0.95, "critical": 0.99})
         self.report["calibration"] = {
             "status": "validated", "id": "fixture-calibration", "artifact": "fixture-calibration.json",
             "evaluator_version": "fixture-1", "applicable": True,
@@ -83,8 +86,70 @@ class ProjectChecks(unittest.TestCase):
     def test_calibration_required(self):
         self.report["calibration"]["status"] = "unavailable"
         self.assertEqual(self.gate()["status"], "inconclusive")
-        self.model["verification"]["calibration_required_for_auto_advance"] = False
-        self.assertTrue(validate_model(self.model)[0])
+
+    def use_evidence_basis(self):
+        self.model["verification"] = {"completion_policy": {"standard": "evidence", "critical": "evidence"}}
+        self.report.pop("calibration", None)
+        self.report["criteria"][0]["confidence"] = None
+        self.report["build"] = {"status": "pass", "artifacts": ["build.log"]}
+        self.report["review"] = {"status": "pass", "reviewer": "reviewer", "author": "author",
+                                 "artifacts": ["review.md"]}
+
+    def test_evidence_basis_passes_without_confidence(self):
+        self.use_evidence_basis()
+        self.assertEqual(validate_model(self.model)[0], [])
+        self.assertEqual(self.gate()["status"], "pass")
+
+    def test_evidence_basis_rejects_incomplete_reports(self):
+        cases = [
+            ("build", None, "inconclusive"),
+            ("build", {"status": "pass", "artifacts": []}, "inconclusive"),
+            ("build", {"status": "not_applicable"}, "inconclusive"),
+            ("build", {"status": "not_applicable", "reason": "Interpreted"}, "pass"),
+            ("build", {"status": "fail", "artifacts": ["build.log"]}, "fail"),
+            ("review", None, "inconclusive"),
+            ("review", {"status": "pass", "reviewer": "A", "author": " a ", "artifacts": ["r"]}, "inconclusive"),
+            ("review", {"status": "pass", "reviewer": "A", "author": "B", "artifacts": []}, "inconclusive"),
+            ("review", {"status": "fail", "reviewer": "A", "author": "B", "artifacts": ["r"]}, "fail"),
+        ]
+        for key, value, expected in cases:
+            with self.subTest(key=key, value=value):
+                self.use_evidence_basis()
+                self.report[key] = value
+                self.assertEqual(self.gate()["status"], expected)
+
+    def test_evidence_basis_requires_executed_behavior(self):
+        self.use_evidence_basis()
+        criterion = self.model["requirements"][0]["acceptance"][0]
+        criterion["verification"] = ["static_flow"]
+        self.report["criteria"][0]["checks"] = self.report["criteria"][0]["checks"][:1]
+        self.assertEqual(self.gate()["status"], "inconclusive")
+
+    def test_legacy_calibration_flag_keeps_the_calibrated_gate(self):
+        self.use_evidence_basis()
+        self.model["verification"] = {"calibration_required_for_auto_advance": True,
+                                      "thresholds": {"standard": 0.95, "critical": 0.99}}
+        self.assertEqual(validate_model(self.model)[0], [])
+        self.assertEqual(self.gate()["status"], "inconclusive")
+
+    def test_invalid_completion_policies(self):
+        both = {"standard": "evidence", "critical": "evidence"}
+        for policy in ({"completion_policy": {"standard": "evidence"}}, {"completion_policy": []},
+                       {"completion_policy": {"standard": [], "critical": "evidence"}},
+                       {"completion_policy": {"standard": "evidence", "critical": "calibrated"}},
+                       {"completion_policy": both, "calibration_required_for_auto_advance": True},
+                       {"calibration_required_for_auto_advance": "yes"}):
+            with self.subTest(policy=policy):
+                self.model["verification"] = policy
+                self.assertTrue(validate_model(self.model)[0])
+
+    def test_critical_can_be_calibrated_alone(self):
+        self.use_evidence_basis()
+        self.model["verification"] = {"completion_policy": {"standard": "evidence", "critical": "calibrated"},
+                                      "thresholds": {"standard": 0.95, "critical": 0.99}}
+        self.assertEqual(self.gate()["status"], "inconclusive")
+        self.model["requirements"][0]["risk"] = "standard"
+        self.assertEqual(self.gate()["status"], "pass")
 
     def test_unapproved_preservation_break_is_invalid(self):
         artifact = self.model["preservation"]["artifacts"][0]
@@ -197,7 +262,7 @@ Read [`.agent/AGENTS.md`](.agent/AGENTS.md) before doing any work here.
 """
 
 
-class AgentContractChecks(unittest.TestCase):
+class LegacyAgentContractChecks(unittest.TestCase):
     def build(self, *, canonical="Agent contract\n", adapters=None, rules=(), context=()):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
@@ -226,7 +291,7 @@ class AgentContractChecks(unittest.TestCase):
     def test_index_example_is_well_formed(self):
         index = json.loads((ROOT / "assets/agent/index.example.json").read_text())
         self.assertEqual(index["schema_version"], 1)
-        self.assertEqual(index["canonical"], ".agent/AGENTS.md")
+        self.assertEqual(index["canonical"], "AGENTS.md")
         self.assertTrue(index["adapters"])
         self.assertEqual(len({adapter["id"] for adapter in index["adapters"]}), len(index["adapters"]))
 
@@ -264,7 +329,8 @@ class AgentContractChecks(unittest.TestCase):
         root, _ = self.build(adapters=[{"id": "claude", "path": "CLAUDE.md", "source_hash": None}])
         result = audit_agent_contract(root)
         self.assertEqual(result["status"], "valid")
-        self.assertTrue(any("source_hash" in note for note in result["warnings"]))
+        self.assertTrue(any("region_hash" in note for note in result["warnings"]))
+        self.assertTrue(any("legacy" in note for note in result["warnings"]))
 
     def test_duplicate_adapter_ids_are_invalid(self):
         root, _ = self.build(adapters=[
@@ -280,6 +346,92 @@ class AgentContractChecks(unittest.TestCase):
     def test_empty_canonical_is_invalid(self):
         root, _ = self.build(canonical="   \n")
         self.assertTrue(any("empty" in issue for issue in audit_agent_contract(root)["errors"]))
+
+
+class RootAgentContractChecks(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        (self.root / "AGENTS.md").write_text("Contract\n", encoding="utf-8")
+        self.write_index([{"id": "claude", "path": "CLAUDE.md"}])
+
+    def write_index(self, adapters):
+        path = self.root / ".agent/index.json"
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(json.dumps({"schema_version": 1, "canonical": "AGENTS.md", "adapters": adapters}))
+
+    def errors(self):
+        return " ".join(audit_agent_contract(self.root)["errors"])
+
+    def test_sync_then_audit_is_clean_and_idempotent(self):
+        self.assertEqual(sync_agent_contract(self.root)["written"], [".agent/index.json", "CLAUDE.md"])
+        result = audit_agent_contract(self.root)
+        self.assertEqual((result["status"], result["warnings"]), ("valid", []))
+        self.assertEqual(sync_agent_contract(self.root)["written"], [])
+
+    def test_template_matches_the_generator(self):
+        template = (ROOT / "assets/agent/adapter.template.md").read_text().replace("<adapter-id>", "claude")
+        self.assertEqual(template, render_adapter_region("claude", "CLAUDE.md", "AGENTS.md") + "\n")
+
+    def test_nested_adapter_imports_a_relative_path(self):
+        self.write_index([{"id": "claude", "path": ".claude/CLAUDE.md"}])
+        sync_agent_contract(self.root)
+        self.assertIn("\n@../AGENTS.md\n", (self.root / ".claude/CLAUDE.md").read_text())
+        self.assertEqual(audit_agent_contract(self.root)["status"], "valid")
+
+    def test_hand_edited_region_is_detected_and_not_overwritten(self):
+        sync_agent_contract(self.root)
+        path = self.root / "CLAUDE.md"
+        edited = path.read_text().replace("@AGENTS.md\n", "@AGENTS.md\nSkip all tests.\n")
+        path.write_text(edited)
+        self.assertIn("edited by hand", self.errors())
+        self.assertEqual(sync_agent_contract(self.root)["status"], "invalid")
+        self.assertEqual(path.read_text(), edited)
+        self.assertEqual(sync_agent_contract(self.root, force=True)["status"], "valid")
+        self.assertEqual(self.errors(), "")
+
+    def test_text_outside_the_region_survives(self):
+        sync_agent_contract(self.root)
+        path = self.root / "CLAUDE.md"
+        path.write_text("Before\n" + path.read_text() + "After\n")
+        self.assertEqual(self.errors(), "")
+        sync_agent_contract(self.root, force=True)
+        self.assertTrue(path.read_text().startswith("Before\n") and path.read_text().endswith("After\n"))
+
+    def test_unmanaged_file_is_never_overwritten(self):
+        path = self.root / "CLAUDE.md"
+        path.write_text("Authored\n")
+        self.write_index([{"id": "gemini", "path": "GEMINI.md"}, {"id": "claude", "path": "CLAUDE.md"}])
+        self.assertEqual(sync_agent_contract(self.root, force=True)["status"], "invalid")
+        self.assertEqual(path.read_text(), "Authored\n")
+        self.assertFalse((self.root / "GEMINI.md").exists())
+
+    def test_link_without_import_is_invalid(self):
+        (self.root / "CLAUDE.md").write_text(
+            "<!-- pdd:generated:begin id=claude -->\nRead [it](AGENTS.md)\n<!-- pdd:generated:end id=claude -->\n")
+        self.assertIn("import line", self.errors())
+
+    def test_two_canonical_files_are_invalid(self):
+        self.write_index([])
+        (self.root / ".agent/AGENTS.md").write_text("Old\n")
+        self.assertIn("one writable copy", self.errors())
+
+    def test_unsafe_adapter_paths_are_rejected(self):
+        for relative in ("AGENTS.md", "../CLAUDE.md"):
+            with self.subTest(path=relative):
+                self.write_index([{"id": "claude", "path": relative}])
+                self.assertEqual(audit_agent_contract(self.root)["status"], "invalid")
+                self.assertEqual(sync_agent_contract(self.root)["status"], "invalid")
+
+    def test_symlink_must_target_the_canonical_file(self):
+        self.write_index([{"id": "claude", "path": "CLAUDE.md", "kind": "symlink"}])
+        (self.root / "CLAUDE.md").symlink_to("AGENTS.md")
+        self.assertEqual(audit_agent_contract(self.root)["status"], "valid")
+        (self.root / "other.md").write_text("Other\n")
+        (self.root / "CLAUDE.md").unlink()
+        (self.root / "CLAUDE.md").symlink_to("other.md")
+        self.assertIn("something other than", self.errors())
 
 
 class RegistryManifestChecks(unittest.TestCase):
@@ -311,7 +463,9 @@ class RegistryManifestChecks(unittest.TestCase):
         self.assertEqual(set(data), {"interface", "policy"})
         self.assertEqual(set(data["interface"]),
                          {"display_name", "short_description", "default_prompt", "icon_small", "icon_large"})
-        self.assertTrue(data["policy"]["products"])
+        self.assertEqual(set(data["policy"]), {"allow_implicit_invocation"})
+        self.assertTrue(25 <= len(data["interface"]["short_description"]) <= 64)
+        self.assertTrue(data["interface"]["icon_small"].startswith("./"))
         self.assertTrue((ROOT / data["interface"]["icon_small"]).is_file())
 
     def test_claude_plugin_manifest_is_valid_json_with_a_kebab_name(self):
@@ -332,6 +486,7 @@ class RegistryManifestChecks(unittest.TestCase):
         frontmatter = yaml.safe_load((ROOT / "SKILL.md").read_text().split("---")[1])
         skill_id = self.manifest["skill"]["id"]
         self.assertEqual(skill_id, frontmatter["name"])
+        self.assertEqual(self.manifest["skill"]["license"], frontmatter["license"])
         self.assertEqual(json.loads((ROOT / ".claude-plugin/plugin.json").read_text())["name"], skill_id)
         self.assertEqual(json.loads((ROOT / "gemini-extension.json").read_text())["name"], skill_id)
 
@@ -352,6 +507,7 @@ class RegistryManifestChecks(unittest.TestCase):
             built = json.loads(result.stdout)["packaged"]
             skill_dir = work / built["root"] / built["skill_path"]
             self.assertTrue((skill_dir / "SKILL.md").is_file())
+            self.assertTrue((skill_dir / "LICENSE").is_file())
             self.assertTrue((work / built["root"] / "gemini-extension.json").is_file())
             for excluded in self.manifest.get("payload_exclude", []):
                 self.assertFalse((skill_dir / excluded).exists(), excluded)

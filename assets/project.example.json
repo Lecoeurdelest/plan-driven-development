@@ -117,11 +117,10 @@
     }
   ],
   "verification": {
-    "thresholds": {
-      "standard": 0.95,
-      "critical": 0.99
+    "completion_policy": {
+      "standard": "evidence",
+      "critical": "evidence"
     },
-    "calibration_required_for_auto_advance": true,
     "comments": "complex_logic_only",
     "complexity": {
       "cyclomatic_max": 10,

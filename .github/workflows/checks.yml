@@ -9,11 +9,13 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v4
-    - uses: actions/setup-python@v5
+    - uses: actions/checkout@v7
+    - uses: actions/setup-python@v7
       with:
         python-version: '3.12'
-    - run: pip install PyYAML
+    - run: pip install PyYAML skills-ref==0.1.1
+    - name: Skill follows the Agent Skills specification
+      run: agentskills validate "$GITHUB_WORKSPACE"
     - name: Generated manifests are current
       run: python3 scripts/render_adapters.py --check
     - name: Gemini distribution builds

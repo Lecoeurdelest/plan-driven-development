@@ -5,6 +5,7 @@ import argparse
 import hashlib
 import json
 import math
+import os
 from pathlib import Path
 import re
 import sys
@@ -23,7 +24,12 @@ TASK_STATUS_MARKERS = {
     "done": "[x]",
 }
 TASK_RELEVANCE = {"current", "superseded", "retired"}
-AGENT_CANONICAL = ".agent/AGENTS.md"
+COMPLETION_BASES = {"evidence", "calibrated"}
+EXECUTED_METHODS = {"behavioral_test", "device_observation"}
+AGENT_CANONICAL = "AGENTS.md"
+AGENT_CANONICAL_LEGACY = ".agent/AGENTS.md"
+AGENT_SIZE_LIMIT = 32 * 1024
+IMPORTING_ADAPTERS = {"CLAUDE.md", "GEMINI.md"}
 AGENT_INDEX = ".agent/index.json"
 ADAPTER_KINDS = {"file", "symlink"}
 GENERATED_REGION = re.compile(
@@ -124,6 +130,37 @@ def validate_preservation(model, errors, used_ids):
     approvals = preservation.get("approval_required_for")
     if not strings(approvals) or not PROTECTED_CHANGES.issubset(set(approvals)):
         errors.append("preservation.approval_required_for must protect removal, semantic, and authority changes.")
+
+
+def completion_policy(policy):
+    declared = policy.get("completion_policy")
+    if declared is None:
+        legacy = policy.get("calibration_required_for_auto_advance") is True
+        return dict.fromkeys(RISKS, "calibrated" if legacy else "evidence")
+    return declared
+
+
+def validate_verification(policy, errors):
+    if not isinstance(policy, dict):
+        errors.append("verification policy is required.")
+        return
+    flag = policy.get("calibration_required_for_auto_advance")
+    if flag is not None and not isinstance(flag, bool):
+        errors.append("calibration_required_for_auto_advance must be a boolean when present.")
+    bases = completion_policy(policy)
+    if not isinstance(bases, dict) or set(bases) != RISKS or not all(
+            isinstance(basis, str) and basis in COMPLETION_BASES for basis in bases.values()):
+        errors.append("completion_policy must map standard and critical to evidence or calibrated.")
+        return
+    if flag is True and "evidence" in bases.values():
+        errors.append("calibration_required_for_auto_advance contradicts an evidence completion_policy.")
+    thresholds = policy.get("thresholds")
+    if thresholds is None and "calibrated" not in bases.values():
+        return
+    if not isinstance(thresholds, dict) or not all(score(thresholds.get(k)) for k in RISKS):
+        errors.append("thresholds must contain finite standard/critical scores in [0,1].")
+    elif thresholds["critical"] < thresholds["standard"]:
+        errors.append("Critical threshold cannot be below standard threshold.")
 
 
 def validate_model(model):
@@ -230,17 +267,7 @@ def validate_model(model):
     for identifier in sorted(set(indexes["requirements"]) - mapped):
         warnings.append(f"{identifier}: no task mapping; confirm explicit deferral or ownership.")
 
-    policy = model.get("verification")
-    if not isinstance(policy, dict):
-        errors.append("verification policy is required.")
-    else:
-        thresholds = policy.get("thresholds")
-        if not isinstance(thresholds, dict) or not all(score(thresholds.get(k)) for k in RISKS):
-            errors.append("thresholds must contain finite standard/critical scores in [0,1].")
-        elif thresholds["critical"] < thresholds["standard"]:
-            errors.append("Critical threshold cannot be below standard threshold.")
-        if policy.get("calibration_required_for_auto_advance") is not True:
-            errors.append("This automatic gate requires calibration; manual policy uses a separate recorded workflow.")
+    validate_verification(model.get("verification"), errors)
     return errors, warnings
 
 
@@ -353,31 +380,134 @@ def audit_preservation(model, root):
             "warnings": warnings, "checked": checked}
 
 
+def inside_root(relative):
+    path = Path(relative)
+    return not path.is_absolute() and ".." not in path.parts
+
+
+def sha256_text(text):
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def canonical_reference(relative, canonical):
+    return Path(os.path.relpath(canonical, Path(relative).parent)).as_posix()
+
+
+def imports_canonical(relative):
+    return Path(relative).name in IMPORTING_ADAPTERS
+
+
+def render_adapter_region(identifier, relative, canonical):
+    reference = canonical_reference(relative, canonical)
+    if imports_canonical(relative):
+        body = f"@{reference}"
+    else:
+        body = f"Read [`{canonical}`]({reference}) before doing any work here. Edit that file, not this region."
+    return (f"<!-- pdd:generated:begin id={identifier} source={canonical} -->\n{body}\n"
+            f"<!-- pdd:generated:end id={identifier} -->")
+
+
+def adapter_regions(text, identifier):
+    return [match for match in GENERATED_REGION.finditer(text) if match["id"] == identifier]
+
+
+def resolve_canonical(index, project_root):
+    declared = index.get("canonical")
+    if declared is None:
+        legacy = (project_root / AGENT_CANONICAL_LEGACY).is_file()
+        return AGENT_CANONICAL_LEGACY if legacy else AGENT_CANONICAL
+    return declared
+
+
+def audit_canonical(project_root, canonical, errors, warnings):
+    if canonical not in (AGENT_CANONICAL, AGENT_CANONICAL_LEGACY):
+        errors.append(f"{AGENT_INDEX} declares canonical {canonical!r}; expected {AGENT_CANONICAL}.")
+        return False
+    if canonical == AGENT_CANONICAL_LEGACY:
+        warnings.append(f"{AGENT_CANONICAL_LEGACY} is a legacy location that hosts do not load by themselves; "
+                        f"migrate to {AGENT_CANONICAL} once approved.")
+    elif (project_root / AGENT_CANONICAL_LEGACY).exists():
+        errors.append(f"{AGENT_CANONICAL_LEGACY} still exists beside {AGENT_CANONICAL}; keep one writable copy.")
+    path = project_root / canonical
+    if not path.is_file():
+        errors.append(f"Missing canonical instruction file {canonical}.")
+        return True
+    raw = path.read_bytes()
+    if not raw.strip():
+        errors.append(f"{canonical} is empty.")
+    if len(raw) > AGENT_SIZE_LIMIT:
+        warnings.append(f"{canonical} exceeds 32 KiB, the default Codex limit; move detail into nested files.")
+    return True
+
+
+def audit_adapter_file(project_root, adapter, canonical, record, errors, warnings):
+    identifier, relative = adapter["id"], adapter["path"]
+    text = (project_root / relative).read_text(encoding="utf-8")
+    ids = sorted({match["id"] for match in GENERATED_REGION.finditer(text)})
+    record["managed_regions"] = ids
+    regions = adapter_regions(text, identifier)
+    if not ids:
+        errors.append(f"{identifier}: {relative} has no pdd:generated managed region.")
+        return
+    if len(regions) != 1:
+        errors.append(f"{identifier}: {relative} has managed regions {ids}; expected exactly one for {identifier}.")
+        return
+
+    region = regions[0]
+    reference = canonical_reference(relative, canonical)
+    if reference not in region["body"]:
+        errors.append(f"{identifier}: {relative} never points at {canonical}.")
+    elif imports_canonical(relative) and f"@{reference}" not in [line.strip() for line in region["body"].splitlines()]:
+        issue = f"{identifier}: {relative} needs the import line @{reference}; a link is not loaded automatically."
+        (warnings if canonical == AGENT_CANONICAL_LEGACY else errors).append(issue)
+
+    region_hash = adapter.get("region_hash")
+    if region_hash is None:
+        warnings.append(f"{identifier}: no region_hash recorded; hand edits cannot be detected. "
+                        "Run sync-agent-contract.")
+    elif not nonempty(region_hash) or not SHA256.fullmatch(region_hash):
+        errors.append(f"{identifier}: region_hash must be a SHA-256 hex digest or null.")
+    elif sha256_text(region.group(0)) != region_hash:
+        errors.append(f"{identifier}: the managed region of {relative} was edited by hand; "
+                      f"move the change into {canonical} and regenerate.")
+
+    source_hash = adapter.get("source_hash")
+    canonical_path = project_root / canonical
+    if source_hash is None:
+        return
+    if not nonempty(source_hash) or not SHA256.fullmatch(source_hash):
+        errors.append(f"{identifier}: source_hash must be a SHA-256 hex digest or null.")
+    elif canonical_path.is_file() and hashlib.sha256(canonical_path.read_bytes()).hexdigest() != source_hash:
+        errors.append(f"{identifier}: {relative} was generated from a different {canonical}; regenerate it.")
+
+
 def audit_agent_contract(root):
-    """Check the canonical .agent/ contract and its generated adapters."""
+    """Check the canonical agent contract and its generated adapters."""
     project_root = Path(root)
     errors, warnings, checked = [], [], []
+
+    def outcome():
+        return {"status": "invalid" if errors else "valid", "errors": errors,
+                "warnings": warnings, "checked": checked}
 
     index_path = project_root / AGENT_INDEX
     if not index_path.is_file():
         return {"status": "not_configured", "errors": [], "warnings": warnings, "checked": [],
                 "reason": f"No {AGENT_INDEX} declares an agent contract."}
-
-    canonical = project_root / AGENT_CANONICAL
-    if not canonical.is_file():
-        errors.append(f"Missing canonical instruction file {AGENT_CANONICAL}.")
-    elif not canonical.read_text(encoding="utf-8").strip():
-        errors.append(f"{AGENT_CANONICAL} is empty.")
     try:
         index = json.loads(index_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
-        return {"status": "invalid", "errors": errors + [f"{AGENT_INDEX} is unreadable: {exc}"],
-                "warnings": warnings, "checked": checked}
-
-    if not isinstance(index, dict) or index.get("schema_version") != 1:
+    except (OSError, ValueError) as exc:
+        errors.append(f"{AGENT_INDEX} is unreadable: {exc}")
+        return outcome()
+    if not isinstance(index, dict):
+        errors.append(f"{AGENT_INDEX} must be an object.")
+        return outcome()
+    if index.get("schema_version") != 1:
         errors.append(f"{AGENT_INDEX} requires schema_version 1.")
-    if index.get("canonical") not in (None, AGENT_CANONICAL):
-        errors.append(f"{AGENT_INDEX} declares canonical {index.get('canonical')!r}; expected {AGENT_CANONICAL}.")
+
+    canonical = resolve_canonical(index, project_root)
+    if not audit_canonical(project_root, canonical, errors, warnings):
+        return outcome()
 
     for key in ("rules", "context"):
         listed = index.get(key, [])
@@ -388,12 +518,10 @@ def audit_agent_contract(root):
             if not (project_root / relative).exists():
                 errors.append(f"{key}: {relative} is listed in the index but missing.")
 
-    adapters = index.get("adapters")
+    adapters = index.get("adapters", [])
     if not isinstance(adapters, list):
         errors.append(f"{AGENT_INDEX}.adapters must be a list.")
         adapters = []
-    if not adapters:
-        warnings.append("No adapters are declared; only hosts reading .agent/ directly are covered.")
 
     seen = set()
     for adapter in adapters:
@@ -405,48 +533,121 @@ def audit_agent_contract(root):
             errors.append(f"Duplicate adapter id: {identifier}.")
         seen.add(identifier)
         kind = adapter.get("kind", "file")
+        checked.append({"id": identifier, "path": relative, "kind": kind})
         if kind not in ADAPTER_KINDS:
             errors.append(f"{identifier}: kind must be one of {sorted(ADAPTER_KINDS)}.")
+            continue
+        if not inside_root(relative):
+            errors.append(f"{identifier}: adapter path must stay within the project root.")
+            continue
+        if Path(relative) == Path(canonical):
+            errors.append(f"{identifier}: {canonical} is the canonical file and cannot also be an adapter.")
+            continue
 
         path = project_root / relative
-        record = {"id": identifier, "path": relative, "kind": kind}
-        checked.append(record)
-
-        if not path.exists():
+        if not path.is_file():
             errors.append(f"{identifier}: declared adapter {relative} is missing.")
             continue
         if kind == "symlink":
             if not path.is_symlink():
                 errors.append(f"{identifier}: {relative} is declared a symlink but is a regular file.")
+            elif path.resolve() != (project_root / canonical).resolve():
+                errors.append(f"{identifier}: {relative} links to something other than {canonical}.")
             continue
         if path.is_symlink():
             warnings.append(f"{identifier}: {relative} is a symlink but declared a file.")
+        audit_adapter_file(project_root, adapter, canonical, checked[-1], errors, warnings)
+    return outcome()
 
-        text = path.read_text(encoding="utf-8")
-        regions = GENERATED_REGION.findall(text)
-        ids = {match[0] for match in regions}
-        if not regions:
-            errors.append(f"{identifier}: {relative} has no pdd:generated managed region.")
-        elif identifier not in ids:
-            errors.append(f"{identifier}: {relative} has managed regions {sorted(ids)} but not {identifier}.")
-        record["managed_regions"] = sorted(ids)
 
-        if AGENT_CANONICAL not in text:
-            errors.append(f"{identifier}: {relative} never points at {AGENT_CANONICAL}.")
-        declared = adapter.get("source_hash")
-        if declared is None:
-            warnings.append(f"{identifier}: no source_hash recorded; divergence cannot be detected.")
-        elif not nonempty(declared) or not SHA256.fullmatch(declared.strip()):
-            errors.append(f"{identifier}: source_hash must be a SHA-256 hex digest or null.")
-        elif canonical.is_file():
-            actual = hashlib.sha256(canonical.read_bytes()).hexdigest()
-            record["source_hash_current"] = actual
-            if actual != declared.strip():
-                errors.append(f"{identifier}: {relative} was generated from a different "
-                              f"{AGENT_CANONICAL}; regenerate it.")
+def sync_agent_contract(root, force=False):
+    project_root = Path(root)
+    index_path = project_root / AGENT_INDEX
+    index = json.loads(index_path.read_text(encoding="utf-8"))
+    if not isinstance(index, dict) or index.get("schema_version") != 1 or not isinstance(index.get("adapters", []), list):
+        raise ValueError(f"{AGENT_INDEX} requires schema_version 1 and an adapters list.")
+    errors, warnings, pending, targets = [], [], {}, set()
+    canonical = resolve_canonical(index, project_root)
+    audit_canonical(project_root, canonical, errors, warnings)
 
-    return {"status": "invalid" if errors else "valid", "errors": errors,
-            "warnings": warnings, "checked": checked}
+    for adapter in [] if errors else index.get("adapters", []):
+        if not isinstance(adapter, dict) or not all(nonempty(adapter.get(k)) for k in ("id", "path")):
+            errors.append("Every adapter requires a nonempty id and path.")
+            continue
+        identifier, relative = adapter["id"], adapter["path"]
+        path = project_root / relative
+        if adapter.get("kind", "file") != "file":
+            continue
+        if not inside_root(relative) or path.is_symlink() or Path(relative) == Path(canonical):
+            errors.append(f"{identifier}: {relative} must be a regular file inside the project, not the canonical file.")
+            continue
+        if Path(relative) in targets:
+            errors.append(f"{identifier}: another adapter already writes {relative}.")
+            continue
+        targets.add(Path(relative))
+        region = render_adapter_region(identifier, relative, canonical)
+        content = region + "\n"
+        if path.exists():
+            current = path.read_text(encoding="utf-8")
+            regions = adapter_regions(current, identifier)
+            if len(regions) != 1:
+                errors.append(f"{identifier}: {relative} exists without exactly one managed region for {identifier}; "
+                              "migrate its content with approval first.")
+                continue
+            existing = regions[0].group(0)
+            if existing != region and sha256_text(existing) != adapter.get("region_hash") and not force:
+                errors.append(f"{identifier}: the managed region of {relative} differs from its recorded hash; "
+                              f"move any edits into {canonical}, then rerun with --force.")
+                continue
+            content = current[:regions[0].start()] + region + current[regions[0].end():]
+            if content == current:
+                content = None
+        adapter["region_hash"] = sha256_text(region)
+        if adapter.get("source_hash") is not None:
+            adapter["source_hash"] = hashlib.sha256((project_root / canonical).read_bytes()).hexdigest()
+        if content is not None:
+            pending[relative] = content
+
+    if errors:
+        return {"status": "invalid", "errors": errors, "warnings": warnings, "written": []}
+    serialized = json.dumps(index, indent=2, ensure_ascii=False) + "\n"
+    if serialized != index_path.read_text(encoding="utf-8"):
+        pending[AGENT_INDEX] = serialized
+    for relative, content in pending.items():
+        path = project_root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+    return {"status": "valid", "errors": [], "warnings": warnings, "written": sorted(pending)}
+
+
+def evaluate_build(build, failures, blockers):
+    status = build.get("status") if isinstance(build, dict) else None
+    if status == "fail":
+        failures.append("build: failed check.")
+    elif status == "not_applicable":
+        if not nonempty(build.get("reason")):
+            blockers.append("build: not_applicable requires a reason.")
+    elif status != "pass":
+        blockers.append("build: a passing build or an explicit not_applicable reason is required.")
+    elif not strings(build.get("artifacts")) or not build["artifacts"]:
+        blockers.append("build: artifact references are missing.")
+
+
+def evaluate_review(review, failures, blockers):
+    if not isinstance(review, dict):
+        blockers.append("review: independent review is missing.")
+        return
+    if review.get("status") == "fail":
+        failures.append("review: independent review rejected the change.")
+    elif review.get("status") != "pass":
+        blockers.append("review: independent review did not pass.")
+    reviewer, author = review.get("reviewer"), review.get("author")
+    if not nonempty(reviewer) or not nonempty(author):
+        blockers.append("review: reviewer and author are required.")
+    elif reviewer.strip().casefold() == author.strip().casefold():
+        blockers.append("review: the author cannot be the independent reviewer.")
+    if not strings(review.get("artifacts")) or not review["artifacts"]:
+        blockers.append("review: artifact references are missing.")
 
 
 def evaluate_gate(model, report, task_id, spec_hash, source_hash):
@@ -456,7 +657,7 @@ def evaluate_gate(model, report, task_id, spec_hash, source_hash):
         status = "fail" if failures else "inconclusive" if blockers else "pass"
         return {"status": status, "task_id": task_id, "failures": failures, "blockers": blockers,
                 "minimum_criterion_confidence": min(confidences) if confidences else None,
-                "scope": "Supplied metadata only; independently verify artifacts, calibration, and dependency state."}
+                "scope": "Supplied metadata only; independently verify artifacts, review, calibration, and dependency state."}
 
     errors, _ = validate_model(model)
     if errors:
@@ -483,13 +684,19 @@ def evaluate_gate(model, report, task_id, spec_hash, source_hash):
         if decisions[identifier]["status"] != "accepted":
             blockers.append(f"Decision {identifier} is not accepted.")
 
-    calibration = report.get("calibration")
-    if not isinstance(calibration, dict) or calibration.get("status") != "validated" or calibration.get("applicable") is not True:
-        blockers.append("Applicable validated calibration is unavailable.")
-    elif not all(nonempty(calibration.get(k)) for k in ("id", "artifact", "evaluator_version")):
-        blockers.append("Calibration provenance is incomplete.")
-
     expected = {c["id"]: (r, c) for r in model["requirements"] for c in r["acceptance"]}
+    policy = completion_policy(model["verification"])
+    bases = {cid: policy[expected[cid][0]["risk"]] for cid in task["acceptance_ids"]}
+    if "calibrated" in bases.values():
+        calibration = report.get("calibration")
+        if not isinstance(calibration, dict) or calibration.get("status") != "validated" or calibration.get("applicable") is not True:
+            blockers.append("Applicable validated calibration is unavailable.")
+        elif not all(nonempty(calibration.get(k)) for k in ("id", "artifact", "evaluator_version")):
+            blockers.append("Calibration provenance is incomplete.")
+    if "evidence" in bases.values():
+        evaluate_build(report.get("build"), failures, blockers)
+        evaluate_review(report.get("review"), failures, blockers)
+
     records = report.get("criteria")
     if not isinstance(records, list):
         blockers.append("Criterion evidence is missing.")
@@ -518,14 +725,15 @@ def evaluate_gate(model, report, task_id, spec_hash, source_hash):
             blockers.append(f"{identifier}: criterion did not pass.")
         if record.get("analysis_complete") is not True:
             blockers.append(f"{identifier}: analysis is incomplete.")
-        confidence = record.get("confidence")
-        if not score(confidence):
-            blockers.append(f"{identifier}: finite measured confidence is unavailable.")
-        else:
-            confidences.append(confidence)
-            threshold = model["verification"]["thresholds"][requirement["risk"]]
-            if confidence < threshold:
-                blockers.append(f"{identifier}: confidence {confidence} is below {threshold}.")
+        if bases[identifier] == "calibrated":
+            confidence = record.get("confidence")
+            if not score(confidence):
+                blockers.append(f"{identifier}: finite measured confidence is unavailable.")
+            else:
+                confidences.append(confidence)
+                threshold = model["verification"]["thresholds"][requirement["risk"]]
+                if confidence < threshold:
+                    blockers.append(f"{identifier}: confidence {confidence} is below {threshold}.")
         checks = record.get("checks")
         if not isinstance(checks, list):
             blockers.append(f"{identifier}: verification checks are missing.")
@@ -547,6 +755,8 @@ def evaluate_gate(model, report, task_id, spec_hash, source_hash):
                 blockers.append(f"{identifier}/{method}: artifact references are missing.")
         for method in set(criterion["verification"]) - seen:
             blockers.append(f"{identifier}: required {method} check is missing.")
+        if bases[identifier] == "evidence" and not seen & EXECUTED_METHODS:
+            blockers.append(f"{identifier}: an executed behavioral_test or device_observation is required.")
     return outcome()
 
 
@@ -562,6 +772,9 @@ def main():
     status_audit.add_argument("index")
     agent_audit = commands.add_parser("audit-agent-contract")
     agent_audit.add_argument("--root", default=".")
+    agent_sync = commands.add_parser("sync-agent-contract")
+    agent_sync.add_argument("--root", default=".")
+    agent_sync.add_argument("--force", action="store_true")
     gate = commands.add_parser("gate")
     gate.add_argument("model")
     gate.add_argument("report")
@@ -575,6 +788,9 @@ def main():
         elif args.command == "audit-agent-contract":
             result = audit_agent_contract(args.root)
             code = {"valid": 0, "invalid": 1, "not_configured": 2}[result["status"]]
+        elif args.command == "sync-agent-contract":
+            result = sync_agent_contract(args.root, args.force)
+            code = 1 if result["status"] == "invalid" else 0
         else:
             model = load(args.model)
         if args.command == "validate":
