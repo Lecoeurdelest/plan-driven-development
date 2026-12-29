@@ -486,6 +486,7 @@ class RegistryManifestChecks(unittest.TestCase):
         frontmatter = yaml.safe_load((ROOT / "SKILL.md").read_text().split("---")[1])
         skill_id = self.manifest["skill"]["id"]
         self.assertEqual(skill_id, frontmatter["name"])
+        self.assertEqual(self.manifest["skill"]["license"], frontmatter["license"])
         self.assertEqual(json.loads((ROOT / ".claude-plugin/plugin.json").read_text())["name"], skill_id)
         self.assertEqual(json.loads((ROOT / "gemini-extension.json").read_text())["name"], skill_id)
 
@@ -506,6 +507,7 @@ class RegistryManifestChecks(unittest.TestCase):
             built = json.loads(result.stdout)["packaged"]
             skill_dir = work / built["root"] / built["skill_path"]
             self.assertTrue((skill_dir / "SKILL.md").is_file())
+            self.assertTrue((skill_dir / "LICENSE").is_file())
             self.assertTrue((work / built["root"] / "gemini-extension.json").is_file())
             for excluded in self.manifest.get("payload_exclude", []):
                 self.assertFalse((skill_dir / excluded).exists(), excluded)

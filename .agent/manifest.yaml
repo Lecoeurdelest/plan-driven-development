@@ -20,7 +20,7 @@ skill:
   icon: assets/icon.svg
   keywords: [planning, requirements, traceability, verification, agents]
   repository: https://github.com/Lecoeurdelest/plan-driven-development
-  license: null
+  license: Apache-2.0
   author: null
 
 invocation:
@@ -35,6 +35,7 @@ invocation:
 # than a second copy checked into the tree; see packaging below.
 payload:
 - SKILL.md
+- LICENSE
 - references/
 - assets/
 - scripts/

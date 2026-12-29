@@ -62,3 +62,7 @@ python3 -m unittest discover -s scripts -t scripts
 ```
 
 Edit `.agent/manifest.yaml`, never a generated manifest.
+
+## License
+
+Licensed under the [Apache License 2.0](LICENSE).

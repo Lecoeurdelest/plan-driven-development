@@ -1,6 +1,7 @@
 ---
 name: plan-driven-development
 description: Initialize software projects from detailed plans and continuously align requirements, architecture, tasks, code, and verification evidence while preserving accepted project conventions. Use for plan-based scaffolding, migrations, plan updates, task context bundles, or requirement-to-code verification using NLP and AST-derived flow analysis. Preserve minimal comments and evidence-based completion gates; do not apply the full workflow to unrelated small edits.
+license: Apache-2.0
 ---
 
 # Plan-Driven Development

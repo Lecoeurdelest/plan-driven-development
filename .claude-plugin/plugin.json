@@ -4,6 +4,7 @@
   "version": "0.2.0",
   "description": "Initialize software projects from detailed plans and continuously align requirements, architecture, tasks, code, and verification evidence while preserving accepted project conventions.",
   "repository": "https://github.com/Lecoeurdelest/plan-driven-development",
+  "license": "Apache-2.0",
   "keywords": [
     "planning",
     "requirements",
