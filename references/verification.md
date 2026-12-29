@@ -28,32 +28,45 @@ Use complexity to trigger refactoring review. Explain only necessary complex alg
 
 Avoid comment-sensitive maintainability indexes as primary gates. Prefer meaningful behavior checks over implementation-mirroring tests or coverage padding.
 
-## Confidence
+## Completion basis
 
-Separate semantic similarity, evidence completeness, and alignment confidence. Confidence is per criterion/requirement and bounded by declared scope. Require finite values in `[0,1]`; use `null` when unavailable.
+`verification.completion_policy` chooses the basis per risk level.
 
-Never use invented weights or LLM self-ratings as correctness probabilities. Calibration needs independently reviewed correct/incorrect pairs, realistic defects, equivalent refactorings, project-separated holdout evaluation, reliability assessment, and measured false-pass rates with uncertainty. It must apply to current languages, requirement types, evaluator versions, and scope. Repeated model agreement alone is not independent evidence.
+| Basis | A criterion can pass when | Use |
+|---|---|---|
+| `evidence` (default) | Every required check passed, at least one of them executed behavior, the build passed, and an independent review passed | Most projects |
+| `calibrated` | Every required check passed and a calibrated confidence meets its threshold | Optional, for critical requirements in projects that own a validated calibration |
 
-Provisional automatic thresholds are standard 0.95 and critical 0.99. These are policy targets until validation supports them. Without applicable calibration, report qualitative findings and null confidence; automatic completion remains inconclusive. An explicitly authorized policy amendment remains a policy change, not measured success.
+An independent reviewer is a different person or a separate agent context that did not write the change and judges it against the plan, not the author's summary. The author's own second look does not count. If no such reviewer is available, the gate stays inconclusive; a person may still record a manual completion decision, kept distinct from a gate pass.
 
 Decide per required criterion, without averaging:
-- **Fail:** confirmed violation, failed mandatory check, or failed required test.
-- **Inconclusive:** insufficient score; ambiguity; incomplete, stale, missing, unsupported, untrusted, or uncalibrated evidence.
-- **Pass:** every criterion/check passes with current applicable calibration, sufficient confidence, and complete required evidence.
+- **Fail:** confirmed violation, failed mandatory check, failed build, or rejected review.
+- **Inconclusive:** ambiguity, or incomplete, stale, missing, unsupported, or untrusted evidence; under `calibrated`, also insufficient or uncalibrated confidence.
+- **Pass:** every criterion and check passes with current, complete evidence for its basis.
 
-A hard failure overrides a high score. Scope pass to the selected task; never imply the entire product is correct. Block completion/dependents while permitting repair and unrelated work.
+A hard failure overrides everything else. Scope pass to the selected task; never imply the entire product is correct. Block completion and dependents while permitting repair and unrelated work.
+
+## Confidence
+
+Confidence is needed only for the `calibrated` basis. Under `evidence`, leave it `null`; the gate ignores it. Separate semantic similarity, evidence completeness, and alignment confidence. Confidence is per criterion and bounded by declared scope, as a finite value in `[0,1]`.
+
+Never use invented weights or LLM self-ratings as correctness probabilities. Calibration needs independently reviewed correct/incorrect pairs, realistic defects, equivalent refactorings, project-separated holdout evaluation, reliability assessment, and measured false-pass rates with uncertainty. It must apply to current languages, requirement types, evaluator versions, and scope. Repeated model agreement alone is not independent evidence. This skill ships no calibration tool.
+
+Provisional thresholds are standard 0.95 and critical 0.99. They are policy targets until validation supports them. An explicitly authorized policy amendment remains a policy change, not measured success.
 
 ## Evidence shape
 
 The bundled metadata gate reads:
 - `schema_version: 1`, `task_id`, `spec_hash` (SHA-256 of exact model bytes), `source_hash` (SHA-256 of the runner's complete input snapshot).
-- `calibration`: `status: validated`, nonempty `id`, `artifact`, `evaluator_version`, `applicable: true`, only after verifying these claims.
+- `build`, for the `evidence` basis: `status` pass with nonempty `artifacts`, or `not_applicable` with a `reason`.
+- `review`, for the `evidence` basis: `status`, `reviewer`, `author`, and nonempty `artifacts`. Reviewer and author must differ.
+- `calibration`, for the `calibrated` basis: `status: validated`, nonempty `id`, `artifact`, `evaluator_version`, `applicable: true`, only after verifying these claims.
 - `criteria`: one record per selected task criterion: `id`, `status`, `confidence`, `analysis_complete`, `checks`.
 - Each check: `method`, `status`, `artifacts`. Include every method required by the model. Statuses: pass, fail, inconclusive, not_run.
 
 Also retain source locations, obligation mappings, analyzer/model/prompt versions, limitations, test IDs, commands, environment, results, counterexamples, artifact digests, and time of execution. Keep original runner outputs including failures. Never edit test artifacts to manufacture success.
 
-The helper cannot authenticate artifacts or calibration. Inspect referenced records and verify their provenance and scope. Compute the current snapshot independently of the report, including relevant code, dependencies, tests, config, and uncommitted edits. A commit SHA does not describe a dirty tree.
+The helper cannot authenticate artifacts, reviewer identity, or calibration. Inspect referenced records and verify their provenance and scope. Compute the current snapshot independently of the report, including relevant code, dependencies, tests, config, and uncommitted edits. A commit SHA does not describe a dirty tree.
 
 ## Primary references
 

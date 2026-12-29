@@ -1,8 +1,7 @@
 # Agent contract
 
-Canonical instructions for every agent working in this repository. Tool-specific files
-(`CLAUDE.md`, `.github/copilot-instructions.md`, and similar) are generated pointers to
-this file. Edit this file; never edit an adapter.
+Canonical instructions for every agent working in this repository. Edit this file. Never
+edit a generated region in a tool-specific file such as `CLAUDE.md`.
 
 ## Authority order
 
@@ -30,7 +29,7 @@ Do not invent a command. If a check does not exist yet, leave it pending and say
 ## Working rules
 
 - Take one task at a time from `docs/task/`. Work only inside its declared scope.
-- Read the task bundle at `.project/bundles/<task-id>.md` before touching code.
+- For full-track tasks, read `.project/bundles/<task-id>.md` before touching code. Light-track tasks need only their task entry.
 - Keep comments minimal: only complex or non-obvious logic — the reason, invariant, or constraint.
 - Preserve existing IDs. Link supersessions; never renumber or delete history.
 - Never change a requirement, test, or threshold to make an implementation pass.
@@ -38,7 +37,8 @@ Do not invent a command. If a check does not exist yet, leave it pending and say
 ## Completion
 
 A task is done only with its own acceptance criteria met, applicable checks run, original
-runner output preserved, and an implementation record written. Update the execution record
+runner output preserved, and a completion record written: one line for the light track, a
+full implementation record otherwise. Update the execution record
 first; the visible `[]` / `[!]` / `[x]` marker is regenerated from it.
 
 ## Global invariants

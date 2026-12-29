@@ -64,11 +64,8 @@ def prompt_for(manifest, target):
 
 
 def render_openai(manifest, target):
-    """OpenAI registry manifest. YAML; interface/policy split; no version field."""
+    """Codex skill metadata. YAML; interface/policy split; no version field."""
     skill = manifest["skill"]
-    products = target.get("products") or []
-    if not products:
-        raise ValueError("The openai target requires a nonempty products list.")
     icon = skill.get("icon")
     if not icon:
         raise ValueError("The openai target requires skill.icon.")
@@ -78,13 +75,11 @@ def render_openai(manifest, target):
         f"  display_name: {quote(skill['display_name'])}\n",
         f"  short_description: {quote(skill['short_description'])}\n",
         f"  default_prompt: {quote(prompt_for(manifest, target))}\n",
-        f"  icon_small: {icon}\n",
-        f"  icon_large: {icon}\n",
+        f"  icon_small: {quote("./" + icon)}\n",
+        f"  icon_large: {quote("./" + icon)}\n",
         "policy:\n",
-        "  products:\n",
+        f"  allow_implicit_invocation: {str(bool(manifest['invocation']['allow_implicit'])).lower()}\n",
     ]
-    lines += [f"  - {product}\n" for product in products]
-    lines.append(f"  allow_implicit_invocation: {str(bool(manifest['invocation']['allow_implicit'])).lower()}\n")
     return "".join(lines)
 
 

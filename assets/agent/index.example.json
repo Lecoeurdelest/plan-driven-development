@@ -1,9 +1,7 @@
 {
   "schema_version": 1,
-  "canonical": ".agent/AGENTS.md",
-  "rules": [
-    ".agent/rules/interfaces.md"
-  ],
+  "canonical": "AGENTS.md",
+  "rules": [],
   "context": [
     ".agent/context/architecture.md"
   ],
@@ -21,25 +19,11 @@
   },
   "adapters": [
     {
-      "id": "codex",
-      "host": "Codex CLI",
-      "path": "AGENTS.md",
-      "kind": "file",
-      "source_hash": null
-    },
-    {
       "id": "claude",
       "host": "Claude Code",
       "path": "CLAUDE.md",
       "kind": "file",
-      "source_hash": null
-    },
-    {
-      "id": "copilot",
-      "host": "GitHub Copilot",
-      "path": ".github/copilot-instructions.md",
-      "kind": "file",
-      "source_hash": null
+      "region_hash": null
     }
   ]
 }

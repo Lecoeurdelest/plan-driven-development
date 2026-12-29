@@ -11,9 +11,14 @@ python3 scripts/render_adapters.py --package gemini-cli # build dist/ for a host
 
 | Host | Generated file | Format | Layout |
 |---|---|---|---|
-| OpenAI (ChatGPT, Codex, API, Atlas) | `agents/openai.yaml` | YAML, `interface` / `policy` | Installs from the repository root |
-| Claude Code, Cowork | `.claude-plugin/plugin.json` | JSON; only `name` is required | Installs from the repository root |
-| Gemini CLI | `gemini-extension.json` | JSON; `name` and `version` required | Needs `skills/<name>/SKILL.md` — build with `--package` |
+| Codex, ChatGPT | `agents/openai.yaml` | YAML, `interface` / `policy` | Installs from the repository root |
+| Claude Code | `.claude-plugin/plugin.json` | JSON; only `name` is required | Installs from the repository root |
+| Gemini CLI (secondary) | `gemini-extension.json` | JSON; `name` and `version` required | Needs `skills/<name>/SKILL.md` — build with `--package` |
+
+Hosts that load skills from `.agents/skills/`, including Codex, GitHub Copilot, Cursor, and
+Antigravity, need no manifest: `SKILL.md` is enough. `agents/openai.yaml` only adds Codex
+display metadata. It carries no `policy.products`, which current OpenAI documentation does
+not define.
 
 Claude Code also reads the YAML frontmatter of `SKILL.md` directly; `plugin.json` adds
 only metadata. `test_identity_is_consistent_across_hosts` fails if `skill.id`, the
@@ -32,6 +37,6 @@ declared `payload` into the layout Gemini expects, under `dist/`, which is not t
 | Layer | Location | Purpose | Audience |
 |---|---|---|---|
 | Skill packaging | `.agent/manifest.yaml` → the files above | How **this skill** is published and named on each host | Skill registries |
-| Project agent contract | `.agent/` inside a **generated project** | How agents working on **the user's project** are instructed | Coding agents |
+| Project agent contract | Root `AGENTS.md` inside a **generated project** | How agents working on **the user's project** are instructed | Coding agents |
 
 The second layer is specified in [`references/agent-contract.md`](../references/agent-contract.md).

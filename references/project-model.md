@@ -13,10 +13,12 @@ Use one YAML/JSON object. Preserve extra project-specific fields. Keep execution
 | `requirements` | Objects with `id`, `title`, `risk`: standard or critical, `source` (file/section), nonempty `acceptance` |
 | Each acceptance criterion | Globally unique `id`, explicit `statement`, nonempty `verification` method-name list |
 | `tasks` | `id`, `title`, lists `requirement_ids`, `component_ids`, `decision_ids`, `depends_on`, `acceptance_ids` |
-| `verification` | `thresholds` for standard/critical, `calibration_required_for_auto_advance: true`, optional complexity/comment policies |
+| `verification` | `completion_policy` mapping `standard` and `critical` to `evidence` or `calibrated`; `thresholds` when either is `calibrated`; optional complexity/comment policies |
 | `preservation` | Optional compatibility baseline with `baselines`, `artifacts`, `conventions`, `status_dimensions`, and `approval_required_for` |
 
 Each task needs at least one requirement and criterion. Criterion references must belong to its requirements. Methods can be `static_flow`, `behavioral_test`, `device_observation`, `manual_review`, or `document_check`; require only applicable methods. Use the bundled automatic logic gate for code-behavior claims. Document/manual tasks follow their own applicable completion policy; manual evidence does not manufacture automated alignment confidence.
+
+Without `completion_policy`, a model carrying the older `calibration_required_for_auto_advance: true` keeps the calibrated gate for both risk levels; any other model uses `evidence`. Switching an existing project is a completion-policy change that needs explicit authorization.
 
 Add objectives, API/data contracts, invariant scopes, ownership, risks, release gates, non-goals, task inputs/outputs, test commands, estimates, explicit deferrals, and supersessions as needed. An unmapped requirement is a planning gap unless explicitly deferred or a non-implementation obligation.
 
@@ -44,15 +46,29 @@ Reuse an existing layout and preserve its accepted artifact relationships. New p
 - `.project/generated-manifest.json`: managed outputs/regions, versions, hashes.
 - `.project/bundles/<task-id>.md`: exact task context.
 - `.project/evidence/<task-id>/<run-id>/`: reports and original artifacts.
-- `.agent/AGENTS.md`, `.agent/rules/`, `.agent/context/`, `.agent/index.json`: the one canonical agent contract and its map.
-- Root and tool instruction files (`AGENTS.md`, `CLAUDE.md`, `.cursor/rules/`, `.github/copilot-instructions.md`, `GEMINI.md`): generated thin adapters pointing at the canonical contract, one per host the project actually uses. See [agent-contract.md](agent-contract.md).
+- `AGENTS.md`: the one canonical agent contract, with nested files for subtrees when needed.
+- `.agent/context/`, `.agent/index.json`: optional durable background and the document/adapter map.
+- `CLAUDE.md`, `GEMINI.md`: generated import adapters, only for hosts the project uses that need one. See [agent-contract.md](agent-contract.md).
 - `docs/requirements/`, `docs/task/`, `docs/technical/`, `docs/implement/`: readable specifications, a visible task index, and implementation records.
 
 When an accepted baseline uses a navigable documentation index, visible task/status table, one task specification per ID, technical notes, and one implementation record per completed task, retain that contract. If a new project has no templates, adapt the bundled task-index, task, and implementation templates. Generate detailed technical prose when the plan supplies concrete content or a task needs it. Avoid speculative placeholder documents. Never generate completed implementation logs or passing evidence for future code.
 
+## Choose the task track
+
+Pick the lightest track that fits. An accepted baseline's own requirements override this table.
+
+| | Light | Full |
+|---|---|---|
+| Use when | The change is small, reversible, and local | Any trigger below applies |
+| Specification | One task entry: objective, scope, criteria, checks | Detailed task file and bundle |
+| Verification | Applicable checks run and pass | Completion gate when the task claims code behavior |
+| Record | One line in the execution record: result, evidence, gaps | Implementation record |
+
+Use the full track when work touches a critical requirement, an interface or schema, stored data or a migration, a trust boundary, a global invariant, or a release gate, or when impact is uncertain. Move a light task to the full track as soon as a trigger appears. The light track reduces documents, never checks: criteria, evidence, and honest reporting of gaps still apply.
+
 ## Task execution
 
-A task specification or bundle contains ID; current model/source snapshot; objective; exclusions; requirement and acceptance IDs; dependencies and state; decisions; exact inputs, outputs, files, or symbols; global invariants; relevant contracts; output scope; verification commands or pending analyzer needs; required evidence; stop conditions.
+A full-track task specification or bundle contains ID; current model/source snapshot; objective; exclusions; requirement and acceptance IDs; dependencies and state; decisions; exact inputs, outputs, files, or symbols; global invariants; relevant contracts; output scope; verification commands or pending analyzer needs; required evidence; stop conditions.
 
 A ready task has sufficient inputs, satisfied dependencies, accepted required decisions, and observable criteria. Execution can be `todo -> ready -> in_progress -> verifying -> done`, with `blocked` and `needs_revalidation` retaining reasons and history. Track relevance separately as `current`, `superseded`, or `retired`; `done` and `superseded` can both be true for the same historical task.
 
@@ -66,7 +82,7 @@ Keep readiness in execution records. The bundled gate evaluates task evidence an
 2. Classify intent, implementation, state, generated-content, and compatibility changes. Preserve IDs, historical records, accepted artifact contracts, and linked replacements.
 3. Compute impact across requirements, components, interface consumers, call/data dependencies, tasks, and tests. Use conservative invalidation for unresolved dependencies.
 4. Reconcile model/output diffs. Preserve human edits, manual annotations, code, decisions, and execution history.
-5. Refresh bundles and mark affected evidence stale. Reuse evidence only when all relevant inputs and policy remain unchanged.
+5. Refresh existing bundles and mark affected evidence stale. Reuse evidence only when all relevant inputs and policy remain unchanged.
 6. Perform requested work and applicable verification, then render progress from observed state.
 
 Keep plan revisions in version control where a project repository exists. Render from a validated model with pinned templates rather than repeating LLM extraction on each render. Stable outputs should not vary with timestamps/random IDs.
