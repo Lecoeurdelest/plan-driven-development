@@ -21,8 +21,8 @@ display metadata. It carries no `policy.products`, which current OpenAI document
 not define.
 
 Claude Code also reads the YAML frontmatter of `SKILL.md` directly; `plugin.json` adds
-only metadata. `test_identity_is_consistent_across_hosts` fails if `skill.id`, the
-frontmatter `name`, and the two JSON `name` fields ever diverge.
+only metadata. Keep `skill.id` in the manifest equal to the
+frontmatter `name`; no automated check compares them.
 
 ## Why Gemini is packaged instead of mirrored
 
