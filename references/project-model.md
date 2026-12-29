@@ -16,13 +16,13 @@ Use one YAML/JSON object. Preserve extra project-specific fields. Keep execution
 | `verification` | `completion_policy` mapping `standard` and `critical` to `evidence` or `calibrated`; `thresholds` when either is `calibrated`; optional complexity/comment policies |
 | `preservation` | Optional compatibility baseline with `baselines`, `artifacts`, `conventions`, `status_dimensions`, and `approval_required_for` |
 
-Each task needs at least one requirement and criterion. Criterion references must belong to its requirements. Methods can be `static_flow`, `behavioral_test`, `device_observation`, `manual_review`, or `document_check`; require only applicable methods. Use the bundled automatic logic gate for code-behavior claims. Document/manual tasks follow their own applicable completion policy; manual evidence does not manufacture automated alignment confidence.
+Each task needs at least one requirement and criterion. Criterion references must belong to its requirements. Methods can be `static_flow`, `behavioral_test`, `device_observation`, `manual_review` (an independent review the plan asks for), or `document_check`; require only applicable methods. Use the bundled automatic logic gate for code-behavior claims. Document/manual tasks follow their own applicable completion policy; manual evidence does not manufacture automated alignment confidence.
 
 Without `completion_policy`, a model carrying the older `calibration_required_for_auto_advance: true` keeps the calibrated gate for both risk levels; any other model uses `evidence`. Switching an existing project is a completion-policy change that needs explicit authorization.
 
 Add objectives, API/data contracts, invariant scopes, ownership, risks, release gates, non-goals, task inputs/outputs, test commands, estimates, explicit deferrals, and supersessions as needed. An unmapped requirement is a planning gap unless explicitly deferred or a non-implementation obligation.
 
-Preserve proposed versus accepted decisions. A fallback is conditional, not a second primary stack. Do not silently promote an assumption because a template needs a value.
+Preserve proposed versus accepted decisions. What the user says or passes on is accepted; only your own inferences are proposed. Where the words of the plan or the user allow two results, record your provisional reading as a `proposed` decision in the `decision_ids` of its task; the task then stays `verifying`, with the question as its detail, until the user answers, while dependent work goes on. An implementation detail they are silent on is yours to choose: name it in the report, record no decision, and keep no task open for it. A fallback is conditional, not a second primary stack. Do not silently promote an assumption because a template needs a value.
 
 ## Preservation model
 
@@ -70,11 +70,11 @@ Use the full track when work touches a critical requirement, an interface or sch
 
 A full-track task specification or bundle contains ID; current model/source snapshot; objective; exclusions; requirement and acceptance IDs; dependencies and state; decisions; exact inputs, outputs, files, or symbols; global invariants; relevant contracts; output scope; verification commands or pending analyzer needs; required evidence; stop conditions.
 
-A ready task has sufficient inputs, satisfied dependencies, accepted required decisions, and observable criteria. Execution can be `todo -> ready -> in_progress -> verifying -> done`, with `blocked` and `needs_revalidation` retaining reasons and history. Track relevance separately as `current`, `superseded`, or `retired`; `done` and `superseded` can both be true for the same historical task.
+A ready task has sufficient inputs, dependencies whose checks and build pass, required decisions that are accepted or provisional, and observable criteria. Execution can be `todo -> ready -> in_progress -> verifying -> done`, with `blocked` and `needs_revalidation` retaining reasons and history. Track relevance separately as `current`, `superseded`, or `retired`; `done` and `superseded` can both be true for the same historical task.
 
 Project execution into exactly three visible markers: `[]` for `todo` and `ready`; `[!]` for `in_progress`, `verifying`, `blocked`, and `needs_revalidation`; `[x]` for `done`. The marker is a generated view, not another writable state. Require an attention detail for `[!]` and current evidence for `[x]`. Keep relevance in its own column so supersession never erases whether work was completed. See [task-status.md](task-status.md).
 
-Keep readiness in execution records. The bundled gate evaluates task evidence and decision prerequisites; it does not load dependency completion state. Check predecessor completion/current evidence before starting or advancing dependent tasks.
+Keep readiness in execution records. The bundled gate evaluates task evidence and decision prerequisites; it does not load dependency completion state. Before starting a dependent task, check that its predecessors' checks and build pass and that no review has rejected them; a missing review or an open question elsewhere does not hold it back.
 
 ## Updating
 

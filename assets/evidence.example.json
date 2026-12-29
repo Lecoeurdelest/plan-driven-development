@@ -11,6 +11,7 @@
     "status": "not_run",
     "reviewer": null,
     "author": null,
+    "reason": null,
     "artifacts": []
   },
   "criteria": [

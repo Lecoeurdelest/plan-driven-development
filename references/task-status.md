@@ -12,7 +12,7 @@ Use exactly three markers in human-readable task indexes. Treat them as generate
 
 - Render one marker per task and derive it from the detailed execution state.
 - Require a concrete detail for `[!]`: current activity, pending verification, blocker, or revalidation reason.
-- Render `[x]` only after the task's criteria pass under the applicable completion policy and its evidence is linked. For a light-track task, a link to the runner output or commit check is enough.
+- Render `[x]` only after the task's criteria pass under the applicable completion policy and its evidence is linked. For a light-track task, a link to the runner output or commit check is enough. Write `not reviewed` in the detail of a completed task whose review was neither required nor given.
 - Move a stale completed task to `needs_revalidation` and `[!]`; preserve its prior completion record and evidence history.
 - Keep relevance separate as `current`, `superseded`, or `retired`. A task can be `[x] done` and `superseded` at the same time.
 - Keep dependencies, milestones, fallbacks, evidence, and implementation links visible. The marker never replaces the detailed task specification.

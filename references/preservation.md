@@ -60,7 +60,7 @@ Before writing:
 
 1. Diff the proposed output contract against the baseline.
 2. Produce a preservation map with one row per protected artifact or convention.
-3. Resolve unapproved `supersede` and `remove` rows before generation.
+3. Ask about unapproved `supersede` and `remove` rows, leave those artifacts as they are, and generate the rest.
 4. Generate additive artifacts and update existing indexes in their established locations.
 5. Run structural validation and `audit-preservation`.
 6. Check semantic drift manually: stale counts, broken links, status contradictions, orphaned implementation records, missing evidence, obsolete technical notes, and authority conflicts.

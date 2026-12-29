@@ -33,6 +33,9 @@ Do not invent a command. If a check does not exist yet, leave it pending and say
 - Keep comments minimal: only complex or non-obvious logic — the reason, invariant, or constraint.
 - Preserve existing IDs. Link supersessions; never renumber or delete history.
 - Never change a requirement, test, or threshold to make an implementation pass.
+- What the user says or passes on is an accepted decision: write it into the plan with date and source. An implementation detail the plan is silent on is yours to choose: name it in your report, not as a decision.
+- An open question never stops a milestone. Build what is clear; where the words allow two results, build the one easiest to correct, mark it provisional, test it, ask, and keep its task `verifying` until the answer. Leave a rule out only when the user put it on hold or when every reading could lose data or move money.
+- Before the next milestone, a session that wrote none of the previous one reviews it, if nobody has, and records the result; a review of your own work is never independent. A missing review never holds back the next task, but a task with a critical requirement, or one the plan wants reviewed, is not done without it.
 
 ## Completion
 

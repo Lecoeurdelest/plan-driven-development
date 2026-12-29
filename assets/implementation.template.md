@@ -23,7 +23,7 @@ author: <name>
 | Tests | `<original runner artifact or N/A reason>` |
 | Static analysis | `<command and result or unsupported>` |
 | Build/typecheck | `<command and result>` |
-| Independent review | `<reviewer, outcome, and artifact>` |
+| Independent review | `<reviewer, outcome, and artifact; or not run, with the reason>` |
 | Behavioral/manual | `<artifact, observation, or N/A reason>` |
 
 ## Deviations
