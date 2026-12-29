@@ -57,6 +57,10 @@
     {
       "id": "CMP-RULES",
       "title": "Check-in rules"
+    },
+    {
+      "id": "CMP-STORE",
+      "title": "Check-in store"
     }
   ],
   "decisions": [
@@ -79,6 +83,25 @@
         {
           "id": "AC-01",
           "statement": "At window end, with no activity and monitoring unavailable for more than 20% of the window, report unknown rather than inactivity.",
+          "verification": [
+            "static_flow",
+            "behavioral_test"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "FR-02",
+      "title": "Keep recorded check-ins intact",
+      "risk": "critical",
+      "source": {
+        "file": "plan.md",
+        "section": "Storage"
+      },
+      "acceptance": [
+        {
+          "id": "AC-02",
+          "statement": "Two check-ins at once are both kept, a write that fails or is interrupted leaves every earlier check-in readable, and a damaged file is refused and left unchanged.",
           "verification": [
             "static_flow",
             "behavioral_test"
@@ -114,6 +137,31 @@
       "out_of_scope": [
         "Delivery of notifications"
       ]
+    },
+    {
+      "id": "T-002",
+      "title": "Keep recorded check-ins intact",
+      "requirement_ids": [
+        "FR-02"
+      ],
+      "component_ids": [
+        "CMP-STORE"
+      ],
+      "decision_ids": [],
+      "depends_on": [],
+      "acceptance_ids": [
+        "AC-02"
+      ],
+      "inputs": [
+        "plan.md"
+      ],
+      "outputs": [
+        "src/store.py",
+        "tests/test_store.py"
+      ],
+      "out_of_scope": [
+        "Check-in rules"
+      ]
     }
   ],
   "verification": {
@@ -121,6 +169,7 @@
       "standard": "evidence",
       "critical": "evidence"
     },
+    "stored_data": "FR-02",
     "comments": "complex_logic_only",
     "complexity": {
       "cyclomatic_max": 10,

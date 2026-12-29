@@ -17,7 +17,7 @@ superseded_by: null
 | Requirements | `<requirement IDs and links>` |
 | Acceptance criteria | `<criterion IDs>` |
 | Components | `<component IDs>` |
-| Decisions | `<accepted decision IDs>` |
+| Decisions | `<accepted decision IDs; provisional ones with their open question>` |
 | Baseline contracts | `<preserved artifacts or conventions affected>` |
 
 ## Objective
@@ -58,7 +58,7 @@ superseded_by: null
 
 ## Stop conditions
 
-- <ambiguity, failed dependency, compatibility break, or unavailable evidence that blocks completion>
+- <failed dependency, compatibility break, or no reading that is safe for data or money; an open question is built provisionally and asked, not a reason to stop>
 
 ## Completion
 

@@ -26,6 +26,7 @@ TASK_STATUS_MARKERS = {
 TASK_RELEVANCE = {"current", "superseded", "retired"}
 COMPLETION_BASES = {"evidence", "calibrated"}
 EXECUTED_METHODS = {"behavioral_test", "device_observation"}
+METHODS = EXECUTED_METHODS | {"static_flow", "manual_review", "document_check"}
 AGENT_CANONICAL = "AGENTS.md"
 AGENT_CANONICAL_LEGACY = ".agent/AGENTS.md"
 AGENT_SIZE_LIMIT = 32 * 1024
@@ -163,6 +164,14 @@ def validate_verification(policy, errors):
         errors.append("Critical threshold cannot be below standard threshold.")
 
 
+def validate_stored_data(policy, requirements, errors, warnings):
+    declared = policy.get("stored_data") if isinstance(policy, dict) else None
+    if declared is None:
+        warnings.append("verification.stored_data is missing: name the critical requirement, with its own task, that protects data the program cannot rebuild, at the latest with the next change to how that data is written, migrated, or deleted; write none only if the program keeps no such data.")
+    elif declared != "none" and (not isinstance(declared, str) or requirements.get(declared, {}).get("risk") != "critical"):
+        errors.append("verification.stored_data must be none or the id of a critical requirement.")
+
+
 def validate_model(model):
     errors, warnings = [], []
     if not isinstance(model, dict):
@@ -225,6 +234,8 @@ def validate_model(model):
             methods = criterion.get("verification")
             if not strings(methods) or not methods or len(set(methods)) != len(methods):
                 errors.append(f"{cid}: verification needs unique nonempty method names.")
+            elif not set(methods) <= METHODS:
+                warnings.append(f"{cid}: unknown verification method {sorted(set(methods) - METHODS)}.")
 
     graph, mapped = {}, set()
     for identifier, task in indexes["tasks"].items():
@@ -268,6 +279,7 @@ def validate_model(model):
         warnings.append(f"{identifier}: no task mapping; confirm explicit deferral or ownership.")
 
     validate_verification(model.get("verification"), errors)
+    validate_stored_data(model.get("verification"), indexes["requirements"], errors, warnings)
     return errors, warnings
 
 
@@ -633,30 +645,38 @@ def evaluate_build(build, failures, blockers):
         blockers.append("build: artifact references are missing.")
 
 
-def evaluate_review(review, failures, blockers):
-    if not isinstance(review, dict):
-        blockers.append("review: independent review is missing.")
-        return
-    if review.get("status") == "fail":
+def evaluate_review(review, required, failures, blockers):
+    status = review.get("status") if isinstance(review, dict) else None
+    if status not in ("pass", "fail", "inconclusive"):
+        if required:
+            blockers.append("review: an independent review with status pass is required (critical requirement, stored data, or manual_review).")
+        elif status != "not_run" or not nonempty(review.get("reason")):
+            blockers.append("review: record the independent review, or not_run with the reason.")
+        return False
+    findings = len(failures) + len(blockers)
+    if status == "fail":
         failures.append("review: independent review rejected the change.")
-    elif review.get("status") != "pass":
+    elif status != "pass":
         blockers.append("review: independent review did not pass.")
     reviewer, author = review.get("reviewer"), review.get("author")
     if not nonempty(reviewer) or not nonempty(author):
         blockers.append("review: reviewer and author are required.")
     elif reviewer.strip().casefold() == author.strip().casefold():
-        blockers.append("review: the author cannot be the independent reviewer.")
+        blockers.append("review: the author cannot be the independent reviewer; if no review is required, record not_run with the reason.")
     if not strings(review.get("artifacts")) or not review["artifacts"]:
         blockers.append("review: artifact references are missing.")
+    return len(failures) + len(blockers) == findings
 
 
 def evaluate_gate(model, report, task_id, spec_hash, source_hash):
     failures, blockers, confidences = [], [], []
+    reviewed = None
 
     def outcome():
         status = "fail" if failures else "inconclusive" if blockers else "pass"
         return {"status": status, "task_id": task_id, "failures": failures, "blockers": blockers,
                 "minimum_criterion_confidence": min(confidences) if confidences else None,
+                "reviewed": reviewed,
                 "scope": "Supplied metadata only; independently verify artifacts, review, calibration, and dependency state."}
 
     errors, _ = validate_model(model)
@@ -693,9 +713,14 @@ def evaluate_gate(model, report, task_id, spec_hash, source_hash):
             blockers.append("Applicable validated calibration is unavailable.")
         elif not all(nonempty(calibration.get(k)) for k in ("id", "artifact", "evaluator_version")):
             blockers.append("Calibration provenance is incomplete.")
-    if "evidence" in bases.values():
+    evidence_based = "evidence" in bases.values()
+    if evidence_based:
         evaluate_build(report.get("build"), failures, blockers)
-        evaluate_review(report.get("review"), failures, blockers)
+    critical = evidence_based and any(r["risk"] == "critical" for r in model["requirements"] if r["id"] in task["requirement_ids"])
+    requested = any("manual_review" in expected[cid][1]["verification"] for cid in bases)
+    required = critical or requested or model["verification"].get("stored_data") in task["requirement_ids"]
+    if evidence_based or required:
+        reviewed = evaluate_review(report.get("review"), required, failures, blockers)
 
     records = report.get("criteria")
     if not isinstance(records, list):

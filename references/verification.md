@@ -34,17 +34,17 @@ Avoid comment-sensitive maintainability indexes as primary gates. Prefer meaning
 
 | Basis | A criterion can pass when | Use |
 |---|---|---|
-| `evidence` (default) | Every required check passed, at least one of them executed behavior, the build passed, and an independent review passed | Most projects |
-| `calibrated` | Every required check passed and a calibrated confidence meets its threshold | Optional, for critical requirements in projects that own a validated calibration |
+| `evidence` (default) | Every required check passed, at least one of them executed behavior, the build passed, and, for critical requirements or where the plan asks for it, an independent review passed | Most projects |
+| `calibrated` | Every required check passed, a calibrated confidence meets its threshold, and, for the data task or where the plan asks for it, an independent review passed | Optional, for critical requirements in projects that own a validated calibration |
 
-An independent reviewer is a different person or a separate agent context that did not write the change and judges it against the plan, not the author's summary. The author's own second look does not count. If no such reviewer is available, the gate stays inconclusive; a person may still record a manual completion decision, kept distinct from a gate pass.
+An independent reviewer is a different person or a separate agent context that did not write the change and judges it against the plan, not the author's summary. A new session that did not write the change counts; the author's own second look does not. Where a review is required, start a subagent for it as soon as the checks pass, if the host offers one; otherwise that task stays `verifying` until the next session, which is then the reviewer, has reviewed it, while dependent work goes on. A person may still record a manual completion decision, kept distinct from a gate pass. A review of the data task runs the program on a copy or on test data, never on the real data, and tries each way to lose or damage it that can happen there: two changes at once, an interrupted write, a damaged file, an older file. Data lost this way fails the review and is repaired before anything builds on it; the artifacts show each run. A review stays valid until the code it covers changes or, for the data task, until any change opens that task again: carry it into the next report and name the version it covered. Where no review is required, record it as `not_run` with the reason.
 
 Decide per required criterion, without averaging:
 - **Fail:** confirmed violation, failed mandatory check, failed build, or rejected review.
 - **Inconclusive:** ambiguity, or incomplete, stale, missing, unsupported, or untrusted evidence; under `calibrated`, also insufficient or uncalibrated confidence.
 - **Pass:** every criterion and check passes with current, complete evidence for its basis.
 
-A hard failure overrides everything else. Scope pass to the selected task; never imply the entire product is correct. Block completion and dependents while permitting repair and unrelated work.
+A hard failure overrides everything else. Scope pass to the selected task; never imply the entire product is correct. A failure blocks completion and dependents while permitting repair and unrelated work; a missing review never blocks dependents. Once a rejected change is repaired and its checks pass, the review counts as missing, not rejected.
 
 ## Confidence
 
@@ -59,7 +59,7 @@ Provisional thresholds are standard 0.95 and critical 0.99. They are policy targ
 The bundled metadata gate reads:
 - `schema_version: 1`, `task_id`, `spec_hash` (SHA-256 of exact model bytes), `source_hash` (SHA-256 of the runner's complete input snapshot).
 - `build`, for the `evidence` basis: `status` pass with nonempty `artifacts`, or `not_applicable` with a `reason`.
-- `review`, for the `evidence` basis: `status`, `reviewer`, `author`, and nonempty `artifacts`. Reviewer and author must differ.
+- `review`, for the `evidence` basis, for the stored-data task, and for tasks with a criterion that lists `manual_review`: `status`, `reviewer`, `author`, and nonempty `artifacts`. Reviewer and author must differ; for two sessions of one agent, name the session. `not_run` with a nonempty `reason` is accepted when the task has no critical or stored-data requirement and no criterion that lists `manual_review`; list that method where the plan asks for a review. The result's `reviewed` is `true` only for an accepted review and `null` when the gate did not look at one.
 - `calibration`, for the `calibrated` basis: `status: validated`, nonempty `id`, `artifact`, `evaluator_version`, `applicable: true`, only after verifying these claims.
 - `criteria`: one record per selected task criterion: `id`, `status`, `confidence`, `analysis_complete`, `checks`.
 - Each check: `method`, `status`, `artifacts`. Include every method required by the model. Statuses: pass, fail, inconclusive, not_run.
