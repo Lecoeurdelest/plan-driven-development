@@ -44,7 +44,6 @@ payload:
 # not part of the installed skill.
 payload_exclude:
 - scripts/render_adapters.py
-- scripts/test_check_project.py
 
 targets:
   openai:

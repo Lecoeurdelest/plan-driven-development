@@ -57,10 +57,6 @@ By default a behavior-changing task passes the gate only when its checks (includ
 python3 scripts/render_adapters.py --check
 ```
 
-```bash
-python3 -m unittest discover -s scripts -t scripts
-```
-
 Edit `.agent/manifest.yaml`, never a generated manifest.
 
 ## License
