@@ -13,10 +13,12 @@ Use one YAML/JSON object. Preserve extra project-specific fields. Keep execution
 | `requirements` | Objects with `id`, `title`, `risk`: standard or critical, `source` (file/section), nonempty `acceptance` |
 | Each acceptance criterion | Globally unique `id`, explicit `statement`, nonempty `verification` method-name list |
 | `tasks` | `id`, `title`, lists `requirement_ids`, `component_ids`, `decision_ids`, `depends_on`, `acceptance_ids` |
-| `verification` | `completion_policy` mapping `standard` and `critical` to `evidence` or `calibrated`; `thresholds` when either is `calibrated`; optional complexity/comment policies |
+| `verification` | `completion_policy` mapping `standard` and `critical` to `evidence` or `calibrated`; `thresholds` when either is `calibrated`; `stored_data`: ID of the requirement that keeps stored data intact, or `none`; optional complexity/comment policies |
 | `preservation` | Optional compatibility baseline with `baselines`, `artifacts`, `conventions`, `status_dimensions`, and `approval_required_for` |
 
 Each task needs at least one requirement and criterion. Criterion references must belong to its requirements. Methods can be `static_flow`, `behavioral_test`, `device_observation`, `manual_review` (an independent review the plan asks for), or `document_check`; require only applicable methods. Use the bundled automatic logic gate for code-behavior claims. Document/manual tasks follow their own applicable completion policy; manual evidence does not manufacture automated alignment confidence.
+
+Data the program keeps and cannot rebuild always needs an independent review. Keeping it intact is one `critical` requirement with its own task, named in `verification.stored_data`; the gate asks for the review of that task under every policy. As far as they can happen in this program, the criteria cover an interrupted write, two changes at once, a damaged or older file, migration, and deletion. Other requirements keep their own risk, also when their tasks change the storage, so one task waits for the review and the others do not. When a later task changes any of this, wherever the code is, the data task is open again until every such change has been reviewed. An existing model gets this requirement and task with its next storage change, without approval, also when it has a `standard` one; old tasks stay as they are. Never lower a risk to avoid a review.
 
 Without `completion_policy`, a model carrying the older `calibration_required_for_auto_advance: true` keeps the calibrated gate for both risk levels; any other model uses `evidence`. Switching an existing project is a completion-policy change that needs explicit authorization.
 
@@ -74,7 +76,7 @@ A ready task has sufficient inputs, dependencies whose checks and build pass, re
 
 Project execution into exactly three visible markers: `[]` for `todo` and `ready`; `[!]` for `in_progress`, `verifying`, `blocked`, and `needs_revalidation`; `[x]` for `done`. The marker is a generated view, not another writable state. Require an attention detail for `[!]` and current evidence for `[x]`. Keep relevance in its own column so supersession never erases whether work was completed. See [task-status.md](task-status.md).
 
-Keep readiness in execution records. The bundled gate evaluates task evidence and decision prerequisites; it does not load dependency completion state. Before starting a dependent task, check that its predecessors' checks and build pass and that no review has rejected them; a missing review or an open question elsewhere does not hold it back.
+Keep readiness in execution records. The bundled gate evaluates task evidence and decision prerequisites; it does not load dependency completion state. Before starting a dependent task, check that its predecessors' checks and build pass and that nothing a review rejected is left unrepaired; a missing review or an open question elsewhere does not hold it back.
 
 ## Updating
 

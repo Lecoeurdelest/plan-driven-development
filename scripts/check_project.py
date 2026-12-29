@@ -164,6 +164,14 @@ def validate_verification(policy, errors):
         errors.append("Critical threshold cannot be below standard threshold.")
 
 
+def validate_stored_data(policy, requirements, errors, warnings):
+    declared = policy.get("stored_data") if isinstance(policy, dict) else None
+    if declared is None:
+        warnings.append("verification.stored_data is missing: name the critical requirement, with its own task, that protects data the program cannot rebuild, at the latest with the next change to how that data is written, migrated, or deleted; write none only if the program keeps no such data.")
+    elif declared != "none" and (not isinstance(declared, str) or requirements.get(declared, {}).get("risk") != "critical"):
+        errors.append("verification.stored_data must be none or the id of a critical requirement.")
+
+
 def validate_model(model):
     errors, warnings = [], []
     if not isinstance(model, dict):
@@ -271,6 +279,7 @@ def validate_model(model):
         warnings.append(f"{identifier}: no task mapping; confirm explicit deferral or ownership.")
 
     validate_verification(model.get("verification"), errors)
+    validate_stored_data(model.get("verification"), indexes["requirements"], errors, warnings)
     return errors, warnings
 
 
@@ -640,7 +649,7 @@ def evaluate_review(review, required, failures, blockers):
     status = review.get("status") if isinstance(review, dict) else None
     if status not in ("pass", "fail", "inconclusive"):
         if required:
-            blockers.append("review: an independent review with status pass is required (critical requirement or manual_review).")
+            blockers.append("review: an independent review with status pass is required (critical requirement, stored data, or manual_review).")
         elif status != "not_run" or not nonempty(review.get("reason")):
             blockers.append("review: record the independent review, or not_run with the reason.")
         return False
@@ -704,11 +713,14 @@ def evaluate_gate(model, report, task_id, spec_hash, source_hash):
             blockers.append("Applicable validated calibration is unavailable.")
         elif not all(nonempty(calibration.get(k)) for k in ("id", "artifact", "evaluator_version")):
             blockers.append("Calibration provenance is incomplete.")
-    if "evidence" in bases.values():
+    evidence_based = "evidence" in bases.values()
+    if evidence_based:
         evaluate_build(report.get("build"), failures, blockers)
-        critical = any(r["risk"] == "critical" for r in model["requirements"] if r["id"] in task["requirement_ids"])
-        requested = any("manual_review" in expected[cid][1]["verification"] for cid in bases)
-        reviewed = evaluate_review(report.get("review"), critical or requested, failures, blockers)
+    critical = evidence_based and any(r["risk"] == "critical" for r in model["requirements"] if r["id"] in task["requirement_ids"])
+    requested = any("manual_review" in expected[cid][1]["verification"] for cid in bases)
+    required = critical or requested or model["verification"].get("stored_data") in task["requirement_ids"]
+    if evidence_based or required:
+        reviewed = evaluate_review(report.get("review"), required, failures, blockers)
 
     records = report.get("criteria")
     if not isinstance(records, list):

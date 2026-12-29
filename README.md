@@ -34,7 +34,7 @@ Small, reversible tasks use a light track: a task entry, the relevant checks, an
 
 ## How completion is decided
 
-By default a behavior-changing task passes the gate only when its checks (including executed behavior) and its build pass against the current source. Critical requirements, and plans that ask for it, also need a review by someone other than the author; elsewhere a missing review is recorded, not waited for. Projects with a validated calibration can require calibrated confidence instead. The helper checks report metadata; it does not run tests or prove correctness.
+By default a behavior-changing task passes the gate only when its checks (including executed behavior) and its build pass against the current source. Critical requirements, and plans that ask for it, also need a review by someone other than the author; elsewhere a missing review is recorded, not waited for. Protecting stored data that the program cannot rebuild is always critical: one requirement with its own task, so only that task waits. Projects with a validated calibration can require calibrated confidence instead. The helper checks report metadata; it does not run tests or prove correctness.
 
 ## Contents
 
@@ -50,7 +50,8 @@ By default a behavior-changing task passes the gate only when its checks (includ
 
 - `AGENTS.md` at the root replaces `.agent/AGENTS.md` as the canonical instruction file. The old layout still passes the audit with a warning; see the [migration steps](references/agent-contract.md#migrate-from-agentagentsmd).
 - New projects use the evidence-based gate. Models with `calibration_required_for_auto_advance: true` keep the calibrated gate.
-- The evidence-based gate requires an independent review only for critical requirements and for criteria that list `manual_review`. Elsewhere, record the review as `not_run` with a `reason`.
+- The evidence-based gate requires an independent review only for critical requirements and for criteria that list `manual_review`. Elsewhere, record the review as `not_run` with a `reason`. The calibrated gate now also checks the review for criteria that list `manual_review`.
+- A project that keeps data it cannot rebuild gets a critical requirement for keeping it intact, with its own task, the next time its storage changes. Name the requirement in `verification.stored_data`, or write `none` if the program keeps no such data; `validate` warns while the field is missing. The gate asks for a review of that task under every policy.
 
 ## Develop
 
